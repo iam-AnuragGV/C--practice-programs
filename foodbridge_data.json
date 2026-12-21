@@ -1,0 +1,414 @@
+{
+    "donations": [
+        {
+            "id": "FB001",
+            "donor": "SIT College Event",
+            "food": "Vegetable rice",
+            "portions": 100,
+            "food_type": "Vegetarian",
+            "prepared_at": "2026-12-20T10:56",
+            "available_until": "2026-12-20T13:26",
+            "storage": "Hot holding; details supplied by donor",
+            "location": "SIT campus",
+            "info_complete": true,
+            "status": "Allocated"
+        },
+        {
+            "id": "FB002",
+            "donor": "Spandana",
+            "food": "rice",
+            "portions": 50,
+            "food_type": "Vegetarian",
+            "prepared_at": "2026-12-20T11:30",
+            "available_until": "2026-12-21T13:30",
+            "storage": "store it in kitchen",
+            "location": "SIT kitchen",
+            "info_complete": true,
+            "status": "Allocated"
+        },
+        {
+            "donation_id": "9b5471a5a7",
+            "donor_name": "AGV events",
+            "food_name": "vegetable rice",
+            "category": "Rice and Grains",
+            "quantity": 50,
+            "pickup_location": "SIT campus",
+            "pickup_date": "2026-12-21",
+            "pickup_time": "01:00",
+            "notes": "Store food safely in the kitchen",
+            "status": "Partially Allocated"
+        },
+        {
+            "donation_id": "3f0417b4b3",
+            "donor_name": "AGV events",
+            "food_name": "vegetable rice",
+            "category": "Rice and Grains",
+            "quantity": 50,
+            "pickup_location": "SIT campus",
+            "pickup_date": "2026-12-21",
+            "pickup_time": "01:00",
+            "notes": "Store food safely in the kitchen",
+            "status": "Available"
+        },
+        {
+            "donation_id": "3f3e7e3208",
+            "donor_name": "ARK EVENTS",
+            "food_name": "Sweets",
+            "category": "Bakery Items",
+            "quantity": 20,
+            "pickup_location": "SIT campus",
+            "pickup_date": "2026-12-21",
+            "pickup_time": "12:00",
+            "notes": "Store this in refrigerator",
+            "status": "Partially Allocated"
+        },
+        {
+            "donation_id": "01c346e5b7",
+            "donor_name": "ARK EVENTS",
+            "food_name": "Sweets",
+            "category": "Bakery Items",
+            "quantity": 20,
+            "pickup_location": "SIT campus",
+            "pickup_date": "2026-12-21",
+            "pickup_time": "12:00",
+            "notes": "Store this in refrigerator",
+            "status": "Available"
+        },
+        {
+            "donation_id": "6c2b45fec5fb",
+            "donor_name": "The Presidency public School",
+            "food_name": "Biriyani",
+            "category": "Cooked Meals",
+            "quantity": 40,
+            "pickup_location": "Presidency Campus",
+            "pickup_date": "2026-12-21",
+            "pickup_time": "13:00",
+            "notes": "enjoy the meals",
+            "status": "Allocated"
+        },
+        {
+            "donation_id": "30c95244f92a",
+            "donor_name": "AR events",
+            "food_name": "egg rice",
+            "category": "Rice",
+            "quantity": 15,
+            "pickup_location": "AR palace",
+            "pickup_date": "2026-12-20",
+            "pickup_time": "12:00:00",
+            "notes": "eat healthy!",
+            "status": "Partially Allocated",
+            "created_at": "2026-12-20T14:31:21"
+        },
+        {
+            "donation_id": "6e8ba7ce4199",
+            "donor_name": "AR events",
+            "food_name": "AR special",
+            "category": "Cooked Meals",
+            "quantity": 10,
+            "pickup_location": "AR palace",
+            "pickup_date": "2026-12-20",
+            "pickup_time": "12:00:00",
+            "notes": "",
+            "status": "Delivered",
+            "created_at": "2026-12-20T14:49:19"
+        },
+        {
+            "donation_id": "0998c311a80c",
+            "donor_name": "A donation",
+            "food_name": "meals",
+            "category": "Cooked Meals",
+            "quantity": 20,
+            "pickup_location": "Dr. Shree Shree Shree shivakumara swamiji circle,tumkur",
+            "pickup_date": "2026-12-20",
+            "pickup_time": "20:07:00",
+            "prepared_at": "2026-12-20T18:35",
+            "safe_until": "2026-12-21T01:35",
+            "storage_method": "Hot-held",
+            "storage_details": "",
+            "notes": "",
+            "status": "Partially Allocated",
+            "created_at": "2026-12-20T19:37:02"
+        },
+        {
+            "donation_id": "04a1e2e4bd45",
+            "donor_name": "AGV events",
+            "food_name": "AGV foods",
+            "category": "Cooked Meals",
+            "quantity": 10,
+            "pickup_location": "tmk",
+            "pickup_date": "2026-12-21",
+            "pickup_time": "19:13:00",
+            "prepared_at": "2026-12-21T17:41",
+            "safe_until": "2026-12-22T21:00",
+            "storage_method": "Hot-held",
+            "storage_details": "",
+            "notes": "",
+            "status": "Partially Allocated",
+            "created_at": "2026-12-21T18:43:02"
+        }
+    ],
+    "recipients": [
+        {
+            "id": "R001",
+            "name": "Community Centre A",
+            "capacity": 50,
+            "food_preference": "Any",
+            "location": "Near SIT campus",
+            "available_from": "2026-12-20T11:11",
+            "available_until": "2026-12-20T13:26"
+        },
+        {
+            "id": "R002",
+            "name": "Shelter B",
+            "capacity": 30,
+            "food_preference": "Vegetarian",
+            "location": "Tumkur",
+            "available_from": "2026-12-20T11:11",
+            "available_until": "2026-12-20T13:26"
+        },
+        {
+            "id": "R003",
+            "name": "Community Kitchen C",
+            "capacity": 40,
+            "food_preference": "Any",
+            "location": "Tumkur",
+            "available_from": "2026-12-20T11:11",
+            "available_until": "2026-12-20T13:26"
+        },
+        {
+            "id": "R004",
+            "name": "Helping the needy",
+            "capacity": 40,
+            "food_preference": "Vegetarian",
+            "location": "Tumkur",
+            "available_from": "2026-12-20T11:36",
+            "available_until": "2026-12-20T14:36"
+        }
+    ],
+    "volunteers": [
+        {
+            "id": "V001",
+            "name": "Volunteer 1",
+            "available": false,
+            "capacity": 60
+        },
+        {
+            "id": "V002",
+            "name": "Volunteer 2",
+            "available": true,
+            "capacity": 60
+        },
+        "Ranjan",
+        "ranjan"
+    ],
+    "allocations": [
+        {
+            "donation_id": "FB002",
+            "recipient": "Community Centre A",
+            "portions": 50,
+            "status": "Distributed",
+            "volunteer": "Volunteer 1"
+        },
+        {
+            "allocation_id": "434024b88585",
+            "request_id": "21579607f2",
+            "donation_id": "9b5471a5a7",
+            "recipient_name": "Siddaganga mutt",
+            "quantity": 1,
+            "status": "Approved"
+        },
+        {
+            "allocation_id": "b90974f046cd",
+            "request_id": "2f47494d0828",
+            "donation_id": "6c2b45fec5fb",
+            "recipient_name": "Anurag health care centre",
+            "quantity": 40,
+            "status": "Approved"
+        },
+        {
+            "allocation_id": "45ff6f698acb",
+            "request_id": "b65a447eaf25",
+            "donation_id": "9b5471a5a7",
+            "recipient_name": "helping society",
+            "quantity": 20,
+            "status": "Approved",
+            "volunteer_id": null
+        },
+        {
+            "allocation_id": "4893af0b5fd6",
+            "request_id": "b0affe6413a0",
+            "donation_id": "6e8ba7ce4199",
+            "recipient_name": "Anurag health care centre",
+            "quantity": 10,
+            "status": "DELIVERED",
+            "volunteer_id": "Ranjan",
+            "pickup_token": "z8KNQG0Dbx7wjeIk1uv2g8c1T1sk_7F17oYrGA6wEvI",
+            "pickup_pin": "197922",
+            "delivery_token": "wFlqnus-yPfsZ66K7ZGBwLyuS3FU7fO_S2oxc_stNvs",
+            "delivery_pin": "256965",
+            "pickup_token_used": true,
+            "delivery_token_used": true,
+            "assigned_at": "2026-12-20T14:52:00",
+            "picked_up_at": "2026-12-20T14:56:51",
+            "delivered_at": "2026-12-20T14:59:29"
+        },
+        {
+            "allocation_id": "670c6159cfd2",
+            "request_id": "244f7c116efc",
+            "donation_id": "30c95244f92a",
+            "recipient_name": "Anurag health care centre",
+            "quantity": 5,
+            "status": "ASSIGNED",
+            "volunteer_id": "Volunteer 1",
+            "pickup_token": "60hFDXvxOqzFh-a94_9T-SgAqMlfUB9xf0GWSAc0aTY",
+            "pickup_pin": "355475",
+            "delivery_token": "2J1uN4pByIwDknYlHF0DQRE6K9lrfCzQ64CRTEgnFZ0",
+            "delivery_pin": "511757",
+            "pickup_token_used": false,
+            "delivery_token_used": false,
+            "assigned_at": "2026-12-20T14:52:17",
+            "picked_up_at": null,
+            "delivered_at": null
+        },
+        {
+            "allocation_id": "7202fbb5b4ca",
+            "request_id": "15b1f75ad5ee",
+            "donation_id": "3f3e7e3208",
+            "recipient_name": "ABC services",
+            "quantity": 10,
+            "status": "DELIVERED",
+            "volunteer_id": "Volunteer 1",
+            "pickup_token": "pJAm43LHFgNy37w4lm9_fizuGtFFrpkCGM7qCx2tR7Y",
+            "pickup_pin": "936244",
+            "delivery_token": "oYGPelfphlTFyDEzmiEBw_E2Sjxn564b1XSs8nuhC7g",
+            "delivery_pin": "011570",
+            "pickup_token_used": true,
+            "delivery_token_used": true,
+            "assigned_at": "2026-12-20T18:59:32",
+            "picked_up_at": "2026-12-20T19:09:43",
+            "delivered_at": "2026-12-20T19:13:11"
+        },
+        {
+            "allocation_id": "95f50fd54651",
+            "request_id": "bc09816352dd",
+            "donation_id": "0998c311a80c",
+            "recipient_name": "A receiver",
+            "quantity": 5,
+            "status": "DELIVERED",
+            "volunteer_id": "Ranjan",
+            "pickup_token": "ryxbHQGZ85Rye5VvKCEu_boGP72pWMXXYnSawOpTIw0",
+            "pickup_pin": "645038",
+            "delivery_token": "071k__Oqd9Vl-0nLB79bwNeGarmrED1lkvv-qmu6vcI",
+            "delivery_pin": "183777",
+            "pickup_token_used": true,
+            "delivery_token_used": true,
+            "assigned_at": "2026-12-20T19:38:44",
+            "picked_up_at": "2026-12-20T19:41:44",
+            "delivered_at": "2026-12-20T19:45:22"
+        },
+        {
+            "allocation_id": "a9ad5c3ac5c0",
+            "request_id": "dd86a548c100",
+            "donation_id": "04a1e2e4bd45",
+            "recipient_name": "AGV services",
+            "quantity": 5,
+            "status": "DELIVERED",
+            "volunteer_id": "Ranjan",
+            "pickup_token": "cNOi5Tk_7gfZ60eL1qNSK84M5smqTN6Cmg_c9_0P3Y8",
+            "pickup_pin": "583846",
+            "delivery_token": "bD3RujFQIc9QCdmaS7T2uB0ZsT6JN5o3ZbMzKsTL5MA",
+            "delivery_pin": "964827",
+            "pickup_token_used": true,
+            "delivery_token_used": true,
+            "assigned_at": "2026-12-21T18:51:14",
+            "picked_up_at": "2026-12-21T19:03:38",
+            "delivered_at": "2026-12-21T19:13:38"
+        }
+    ],
+    "completed_portions": 50,
+    "requests": [
+        {
+            "request_id": "21579607f2",
+            "donation_id": "9b5471a5a7",
+            "recipient_name": "Siddaganga mutt",
+            "requested_quantity": 1,
+            "notes": "",
+            "status": "Approved",
+            "approved_quantity": 1
+        },
+        {
+            "request_id": "4d0d8db45c",
+            "donation_id": "9b5471a5a7",
+            "recipient_name": "Siddaganga mutt",
+            "requested_quantity": 1,
+            "notes": "",
+            "status": "Rejected"
+        },
+        {
+            "request_id": "2f47494d0828",
+            "donation_id": "6c2b45fec5fb",
+            "recipient_name": "Anurag health care centre",
+            "requested_quantity": 40,
+            "notes": "it would be very helpful if you donate us",
+            "status": "Approved",
+            "approved_quantity": 40
+        },
+        {
+            "request_id": "b65a447eaf25",
+            "donation_id": "9b5471a5a7",
+            "recipient_name": "helping society",
+            "quantity": 20,
+            "status": "Approved",
+            "created_at": "2026-12-20T14:33:23",
+            "approved_quantity": 20
+        },
+        {
+            "request_id": "b0affe6413a0",
+            "donation_id": "6e8ba7ce4199",
+            "recipient_name": "Anurag health care centre",
+            "quantity": 10,
+            "status": "Delivered",
+            "created_at": "2026-12-20T14:50:10",
+            "approved_quantity": 10
+        },
+        {
+            "request_id": "244f7c116efc",
+            "donation_id": "30c95244f92a",
+            "recipient_name": "Anurag health care centre",
+            "quantity": 5,
+            "status": "Approved",
+            "created_at": "2026-12-20T14:50:16",
+            "approved_quantity": 5
+        },
+        {
+            "request_id": "15b1f75ad5ee",
+            "donation_id": "3f3e7e3208",
+            "recipient_name": "ABC services",
+            "quantity": 10,
+            "recipient_capacity": 12,
+            "status": "Delivered",
+            "created_at": "2026-12-20T18:58:08",
+            "approved_quantity": 10
+        },
+        {
+            "request_id": "bc09816352dd",
+            "donation_id": "0998c311a80c",
+            "recipient_name": "A receiver",
+            "quantity": 5,
+            "recipient_capacity": 5,
+            "status": "Delivered",
+            "created_at": "2026-12-20T19:37:43",
+            "approved_quantity": 5
+        },
+        {
+            "request_id": "dd86a548c100",
+            "donation_id": "04a1e2e4bd45",
+            "recipient_name": "AGV services",
+            "quantity": 5,
+            "recipient_capacity": 5,
+            "status": "Delivered",
+            "created_at": "2026-12-21T18:43:53",
+            "approved_quantity": 5
+        }
+    ]
+}
