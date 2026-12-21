@@ -5,8 +5,6 @@ import secrets
 import string
 import hmac
 import os
-import tempfile
-from pathlib import Path
 from html import escape as html_escape
 from datetime import datetime, date, time, timedelta
 from zoneinfo import ZoneInfo
@@ -31,7 +29,6 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-DATA_FILE = Path(__file__).with_name("foodbridge_data.json")
 try:
     ADMIN_PASSWORD = str(
         st.secrets.get("FOODBRIDGE_ADMIN_PASSWORD", os.getenv("FOODBRIDGE_ADMIN_PASSWORD", ""))
@@ -61,60 +58,100 @@ for key, value in DEFAULT_SESSION.items():
         st.session_state[key] = value
 
 # =========================================================
-# DATA STORAGE
+# SUPABASE DATA STORAGE
 # =========================================================
+from supabase import create_client
+
+try:
+    SUPABASE_URL = str(st.secrets["SUPABASE_URL"]).strip()
+    SUPABASE_SECRET_KEY = str(st.secrets["SUPABASE_SECRET_KEY"]).strip()
+    if not SUPABASE_URL or not SUPABASE_SECRET_KEY:
+        raise ValueError("Supabase URL or secret key is empty.")
+    supabase = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
+except Exception as exc:
+    st.error("FoodBridge could not initialize its Supabase connection. Check the server-side secrets configuration.")
+    st.caption(f"Configuration error: {type(exc).__name__}")
+    st.stop()
+
+
 def empty_data():
     return {"donations": [], "requests": [], "allocations": [], "volunteers": []}
 
 
+def _rows(table):
+    return supabase.table(table).select("*").execute().data or []
+
+
+def _snapshot(value):
+    # JSON round-trip gives stable comparable values for dates and nested JSON.
+    return json.loads(json.dumps(value, sort_keys=True, default=str))
+
+
 def load_data():
-    if not DATA_FILE.exists():
-        return empty_data()
-    try:
-        with open(DATA_FILE, "r", encoding="utf-8") as file:
-            loaded = json.load(file)
-        if not isinstance(loaded, dict):
-            return empty_data()
-        defaults = empty_data()
-        for key in defaults:
-            if not isinstance(loaded.get(key), list):
-                loaded[key] = []
-        return loaded
-    except (json.JSONDecodeError, OSError):
-        st.error(
-            "The saved data file could not be read. Keep a backup of "
-            "foodbridge_data.json before repairing it."
-        )
-        return empty_data()
+    loaded = {
+        "donations": _rows("donations"),
+        "requests": _rows("requests"),
+        "allocations": _rows("allocations"),
+        "volunteers": [r.get("name", "") for r in _rows("volunteers")],
+    }
+    global _db_baseline
+    _db_baseline = _snapshot(loaded)
+    return loaded
+
+
+def _records_by_key(records, key):
+    return {str(row.get(key)): row for row in records if row.get(key) is not None}
 
 
 def save_data():
-    """Write JSON safely using a temporary file and atomic replacement."""
-    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = None
+    """Persist only changed/new rows; never replace whole shared tables."""
+    global _db_baseline
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=DATA_FILE.parent,
-            suffix=".tmp", delete=False
-        ) as temp_file:
-            json.dump(data, temp_file, indent=4, ensure_ascii=False)
-            temp_file.flush()
-            os.fsync(temp_file.fileno())
-            temp_path = temp_file.name
-        os.replace(temp_path, DATA_FILE)
-    except OSError as error:
-        if temp_path and os.path.exists(temp_path):
-            os.remove(temp_path)
-        st.error(f"Could not save data: {error}")
+        key_map = {
+            "donations": "donation_id",
+            "requests": "request_id",
+            "allocations": "allocation_id",
+        }
+        for table, key in key_map.items():
+            before = _records_by_key(_db_baseline.get(table, []), key)
+            after = _records_by_key(data.get(table, []), key)
+            for record_id, record in after.items():
+                if record_id not in before or _snapshot(record) != _snapshot(before[record_id]):
+                    supabase.table(table).upsert(record, on_conflict=key).execute()
+        before_names = {normalize_name(v) for v in _db_baseline.get("volunteers", [])}
+        for name in data.get("volunteers", []):
+            if normalize_name(name) not in before_names:
+                supabase.table("volunteers").insert({"name": str(name).strip()}).execute()
+                before_names.add(normalize_name(name))
+        _db_baseline = _snapshot(data)
+    except Exception as exc:
+        st.error("A database update failed. Refresh the page before retrying so you do not repeat an action.")
+        st.caption(f"Database error: {type(exc).__name__}")
+        raise
 
 
-data = load_data()
+def run_rpc(function_name, parameters):
+    response = supabase.rpc(function_name, parameters).execute()
+    result = response.data
+    if isinstance(result, list) and result:
+        result = result[0]
+    if isinstance(result, dict) and result.get("success") is False:
+        return False, str(result.get("message", "The database rejected this action.")), result
+    return True, "Success", result
+
+
+_db_baseline = empty_data()
+try:
+    data = load_data()
+except Exception as exc:
+    st.error("Supabase credentials were accepted, but FoodBridge could not read its database tables. Confirm the Stage 10 SQL schema and server-side key permissions.")
+    st.caption(f"Database read error: {type(exc).__name__}")
+    st.stop()
 
 
 def refresh_data():
     global data
     data = load_data()
-
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
@@ -484,6 +521,41 @@ def make_qr(allocation_id, token, action_type):
     return qr.make_image(fill_color="black", back_color="white").convert("RGB")
 
 
+def ensure_qr_credentials(allocation):
+    """Backfill missing QR/PIN credentials without resetting workflow state."""
+    if not allocation:
+        return False
+    status = allocation.get("status")
+    if status not in (STATUS_ASSIGNED, STATUS_PICKED_UP):
+        return False
+
+    changed = False
+    if status == STATUS_ASSIGNED:
+        if not allocation.get("pickup_token"):
+            allocation["pickup_token"] = generate_unique_token()
+            changed = True
+        if not allocation.get("pickup_pin"):
+            allocation["pickup_pin"] = generate_unique_pin()
+            changed = True
+
+    # Delivery credentials are created at assignment but revealed to the
+    # recipient only after pickup has been verified.
+    if not allocation.get("delivery_token"):
+        allocation["delivery_token"] = generate_unique_token()
+        changed = True
+    if not allocation.get("delivery_pin"):
+        allocation["delivery_pin"] = generate_unique_pin()
+        changed = True
+
+    if "pickup_token_used" not in allocation:
+        allocation["pickup_token_used"] = False
+        changed = True
+    if "delivery_token_used" not in allocation:
+        allocation["delivery_token_used"] = False
+        changed = True
+    return changed
+
+
 def show_qr(allocation, action_type):
     if action_type == "pickup":
         token = allocation.get("pickup_token")
@@ -611,46 +683,37 @@ def verify_code(allocation, volunteer_name, action_type, code):
 
 
 def confirm_pickup(allocation_id, volunteer_name, verification_code):
-    """Reload and revalidate the submitted credential immediately before update."""
-    refresh_data()
-    allocation = get_allocation(allocation_id)
-    success, message = verify_code(
-        allocation, volunteer_name, "pickup", verification_code
-    )
-    if not success:
-        return False, message
-
-    allocation["status"] = STATUS_PICKED_UP
-    allocation["picked_up_at"] = now_iso()
-    allocation["pickup_token_used"] = True
-    donation = get_donation(allocation.get("donation_id"))
-    if donation:
-        refresh_donation_status(donation)
-    save_data()
-    return True, "Pickup confirmed successfully."
+    """Atomically verify pickup in PostgreSQL; row locking prevents reuse."""
+    try:
+        ok, message, result = run_rpc("foodbridge_confirm_pickup", {
+            "p_allocation_id": allocation_id,
+            "p_volunteer_name": volunteer_name,
+            "p_code": str(verification_code or "").strip(),
+        })
+        refresh_data()
+        if not ok:
+            return False, message
+        return True, "Pickup confirmed successfully."
+    except Exception as exc:
+        refresh_data()
+        return False, f"Pickup verification failed ({type(exc).__name__}). Refresh and retry only after checking the task status."
 
 
 def confirm_delivery(allocation_id, volunteer_name, verification_code):
-    """Reload and revalidate the submitted credential immediately before update."""
-    refresh_data()
-    allocation = get_allocation(allocation_id)
-    success, message = verify_code(
-        allocation, volunteer_name, "delivery", verification_code
-    )
-    if not success:
-        return False, message
-
-    allocation["status"] = STATUS_DELIVERED
-    allocation["delivered_at"] = now_iso()
-    allocation["delivery_token_used"] = True
-    donation = get_donation(allocation.get("donation_id"))
-    if donation:
-        refresh_donation_status(donation)
-    request = get_request(allocation.get("request_id"))
-    if request:
-        request["status"] = "Delivered"
-    save_data()
-    return True, "Delivery completed successfully."
+    """Atomically verify delivery and update request/donation status."""
+    try:
+        ok, message, result = run_rpc("foodbridge_confirm_delivery", {
+            "p_allocation_id": allocation_id,
+            "p_volunteer_name": volunteer_name,
+            "p_code": str(verification_code or "").strip(),
+        })
+        refresh_data()
+        if not ok:
+            return False, message
+        return True, "Delivery completed successfully."
+    except Exception as exc:
+        refresh_data()
+        return False, f"Delivery verification failed ({type(exc).__name__}). Refresh and check the task status."
 
 
 # =========================================================
@@ -1007,9 +1070,25 @@ def donor_dashboard():
         metric_card("Portions listed", f"{donor_portions:,}", "📦")
     with dc3:
         metric_card("Portions delivered", f"{donor_delivered:,}", "✓")
+    if "donor_navigation" not in st.session_state:
+        st.session_state.donor_navigation = (
+            "My Donations" if my_donor_records else "Register Food"
+        )
     with st.sidebar:
         st.markdown("---")
-        donor_section = st.radio("DONOR NAVIGATION", ["Register Food", "My Donations"], key="donor_navigation")
+        donor_section = st.radio(
+            "DONOR NAVIGATION", ["Register Food", "My Donations"],
+            key="donor_navigation"
+        )
+
+    # Keep the tracking/QR page easy to find after approval and assignment.
+    if donor_section == "Register Food" and any(
+        allocations_for_donation(d.get("donation_id")) for d in my_donor_records
+    ):
+        st.info("You have donations moving through recovery. Open **My Donations** to view approval status and the pickup QR for your assigned volunteer.")
+        if st.button("View my donations & pickup QR →", key="donor_open_tracking", use_container_width=True):
+            st.session_state.donor_navigation = "My Donations"
+            st.rerun()
 
     if donor_section == "Register Food":
         st.markdown("### Add a food donation")
@@ -1026,14 +1105,14 @@ def donor_dashboard():
             quantity = st.number_input("Quantity (portions)", min_value=1,
                                        max_value=10000, value=10, step=1)
             pickup_location = st.text_input("Pickup location")
-            pickup_date = st.date_input("Pickup date", min_value=now_local().date(), value=default_pickup.date())
-            pickup_time = st.time_input("Preferred pickup time (IST)", value=default_pickup.time().replace(second=0, microsecond=0), format="hh:mm A")
+            pickup_date = st.date_input("Pickup date", min_value=now_local().date(), value=default_pickup.date(), format="DD/MM/YYYY")
+            pickup_time = st.time_input("Preferred pickup time (IST)", value=default_pickup.time().replace(second=0, microsecond=0), format="12h")
             st.markdown("#### Food preparation and time limit")
             st.caption("Enter all times in 12-hour format (AM/PM). FoodBridge records and evaluates these times using Indian Standard Time (IST).")
-            prepared_date = st.date_input("Food preparation date", value=default_prepared.date(), key="prepared_date")
-            prepared_time = st.time_input("Food preparation time (IST)", value=default_prepared.time().replace(second=0, microsecond=0), format="hh:mm A", key="prepared_time")
-            safe_until_date = st.date_input("Use-by / safe-consumption deadline date", value=default_safe_until.date(), min_value=now_local().date(), key="safe_until_date")
-            safe_until_time = st.time_input("Use-by / safe-consumption deadline time (IST)", value=default_safe_until.time().replace(second=0, microsecond=0), format="hh:mm A", key="safe_until_time")
+            prepared_date = st.date_input("Food preparation date", value=default_prepared.date(), format="DD/MM/YYYY", key="prepared_date")
+            prepared_time = st.time_input("Food preparation time (IST)", value=default_prepared.time().replace(second=0, microsecond=0), format="12h", key="prepared_time")
+            safe_until_date = st.date_input("Use-by / safe-consumption deadline date", value=default_safe_until.date(), min_value=now_local().date(), format="DD/MM/YYYY", key="safe_until_date")
+            safe_until_time = st.time_input("Use-by / safe-consumption deadline time (IST)", value=default_safe_until.time().replace(second=0, microsecond=0), format="12h", key="safe_until_time")
             storage_method = st.selectbox("How has the food been stored?", [
                 "Hot-held", "Refrigerated", "Frozen", "Sealed / packaged as labelled", "Other / needs review"
             ])
@@ -1107,7 +1186,9 @@ def donor_dashboard():
             related = allocations_for_donation(donation.get("donation_id"))
             if related:
                 st.markdown("#### Recovery progress")
+                credentials_changed = False
                 for allocation in related:
+                    credentials_changed = ensure_qr_credentials(allocation) or credentials_changed
                     request = get_request(allocation.get("request_id"))
                     recipient_name = (request.get("recipient_name") if request
                                       else allocation.get("recipient_name", "Recipient"))
@@ -1124,6 +1205,8 @@ def donor_dashboard():
                             st.info("The food is in transit to the recipient.")
                         elif allocation.get("status") == STATUS_DELIVERED:
                             st.success(f"Delivered at {format_time(allocation.get('delivered_at'))}")
+                if credentials_changed:
+                    save_data()
 
 
 # =========================================================
@@ -1150,9 +1233,28 @@ def recipient_dashboard():
         metric_card("My requests", len(my_recipient_requests), "📨")
     with rc3:
         metric_card("Portions received", f"{recipient_received:,}", "✓")
+    if "recipient_navigation" not in st.session_state:
+        st.session_state.recipient_navigation = (
+            "My Requests" if my_recipient_requests else "Available Food"
+        )
     with st.sidebar:
         st.markdown("---")
-        recipient_section = st.radio("RECIPIENT NAVIGATION", ["Available Food", "My Requests"], key="recipient_navigation")
+        recipient_section = st.radio(
+            "RECIPIENT NAVIGATION", ["Available Food", "My Requests"],
+            key="recipient_navigation"
+        )
+
+    if recipient_section == "Available Food" and my_recipient_requests:
+        st.info("You have submitted food requests. Open **My Requests** to track admin approval and access the delivery QR after volunteer pickup.")
+        st.button(
+            "Track my requests & delivery QR →",
+            key="recipient_open_tracking",
+            use_container_width=True,
+            on_click=lambda: st.session_state.update(
+                {"recipient_navigation": "My Requests"}
+            )
+        )
+    
 
     if recipient_section == "Available Food":
         refresh_data()
@@ -1239,7 +1341,7 @@ def recipient_dashboard():
                 st.markdown(f"### {donation.get('food_name') if donation else 'Food request'}")
                 st.write(f"**Requested portions:** {request.get('quantity')}")
                 st.write(f"**Request ID:** {request.get('request_id')}")
-                if request.get("status") == "Pending":
+                if is_pending_request(request):
                     show_status("Pending")
                     st.info("Waiting for admin review.")
                 elif request.get("status") == "Rejected":
@@ -1249,21 +1351,26 @@ def recipient_dashboard():
                     related = allocations_for_request(request.get("request_id"))
                     if not related:
                         show_status(request.get("status", "Approved"))
+                    credentials_changed = False
                     for allocation in related:
+                        credentials_changed = ensure_qr_credentials(allocation) or credentials_changed
                         st.write(f"**Allocated portions:** {allocation.get('quantity')}")
                         show_status(allocation.get("status", "Approved"))
                         volunteer = allocation.get("volunteer_id")
                         if allocation.get("status") == STATUS_ASSIGNED:
-                            st.info(f"Volunteer assigned: {volunteer}. Pickup is pending.")
+                            st.info(f"Volunteer assigned: {volunteer}. The donor pickup is awaiting QR/PIN verification. Your delivery QR will appear here immediately after the volunteer confirms pickup.")
                         elif allocation.get("status") == STATUS_PICKED_UP:
-                            st.success("Incoming Delivery")
+                            st.success("Pickup verified — delivery is in transit.")
                             st.write(f"**Volunteer:** {volunteer}")
                             st.write(f"**Picked up:** {format_time(allocation.get('picked_up_at'))}")
+                            st.markdown("#### Show this delivery QR to the volunteer")
                             show_qr(allocation, "delivery")
                         elif allocation.get("status") == STATUS_DELIVERED:
                             st.success("Delivered")
                             st.write(f"**Volunteer:** {volunteer}")
                             st.write(f"**Delivered at:** {format_time(allocation.get('delivered_at'))}")
+                    if credentials_changed:
+                        save_data()
 
 
 # =========================================================
@@ -1272,20 +1379,25 @@ def recipient_dashboard():
 def assign_volunteer(allocation, volunteer_name):
     if not allocation:
         return False, "Allocation not found."
-    if allocation.get("volunteer_id"):
-        return False, "A volunteer is already assigned."
-    if allocation.get("status") != "Approved":
-        return False, "Only approved allocations can be assigned."
-    linked_donation = get_donation(allocation.get("donation_id"))
-    allowed, deadline_message = can_continue_food_workflow(linked_donation)
-    if not allowed:
-        return False, deadline_message
     if not volunteer_name:
         return False, "Select a volunteer."
-    allocation.update(generate_tokens())
-    allocation["volunteer_id"] = volunteer_name
-    save_data()
-    return True, "Volunteer assigned successfully."
+    credentials = generate_tokens()
+    try:
+        ok, message, result = run_rpc("foodbridge_assign_volunteer", {
+            "p_allocation_id": allocation.get("allocation_id"),
+            "p_volunteer_name": volunteer_name,
+            "p_pickup_token": credentials["pickup_token"],
+            "p_pickup_pin": credentials["pickup_pin"],
+            "p_delivery_token": credentials["delivery_token"],
+            "p_delivery_pin": credentials["delivery_pin"],
+        })
+        refresh_data()
+        if not ok:
+            return False, message
+        return True, "Volunteer assigned successfully."
+    except Exception as exc:
+        refresh_data()
+        return False, f"Assignment failed ({type(exc).__name__}). Refresh and retry."
 
 
 def go_to_admin_requests():
@@ -1484,52 +1596,41 @@ def admin_dashboard():
                 col1, col2 = st.columns(2)
                 with col1:
                     if st.button("Approve request", key=f"approve_btn_{request_id}", type="primary", use_container_width=True):
-                        refresh_data()
-                        latest_request = get_request(request_id)
-                        latest_donation = get_donation(request.get("donation_id"))
-                        if not latest_request or not latest_donation:
-                            st.error("Request or donation not found. Refresh and retry.")
-                        elif not is_pending_request(latest_request):
-                            st.warning("This request has already been reviewed.")
-                        elif is_donation_expired(latest_donation) or donation_safe_until(latest_donation) is None:
-                            st.error("The donation deadline has passed or is missing; approval is blocked.")
-                        elif remaining_quantity(latest_donation) < approval_quantity:
-                            st.warning("Available quantity changed. Refresh and retry.")
-                        else:
-                            allocation = {
-                                "allocation_id": uuid.uuid4().hex[:12],
-                                "request_id": latest_request["request_id"],
-                                "donation_id": latest_donation["donation_id"],
-                                "recipient_name": latest_request["recipient_name"],
-                                "quantity": int(approval_quantity),
-                                "status": "Approved",
-                                "volunteer_id": None
-                            }
-                            data["allocations"].append(allocation)
-                            latest_request["status"] = "Approved"
-                            latest_request["approved_quantity"] = int(approval_quantity)
-                            if selected_volunteer != "Assign later":
-                                allowed, reason = can_continue_food_workflow(latest_donation)
-                                if allowed:
-                                    allocation.update(generate_tokens())
-                                    allocation["volunteer_id"] = selected_volunteer
-                                else:
-                                    st.warning(reason + " Allocation approved; volunteer assignment was left pending.")
-                            refresh_donation_status(latest_donation)
-                            save_data()
-                            st.success("Request approved. Allocation created." + (
-                                f" Volunteer {selected_volunteer} assigned." if allocation.get("volunteer_id") else " You can assign a volunteer under Allocations."
-                            ))
-                            st.rerun()
+                        allocation_id = uuid.uuid4().hex[:12]
+                        credentials = generate_tokens() if selected_volunteer != "Assign later" else {}
+                        try:
+                            ok, message, result = run_rpc("foodbridge_approve_request", {
+                                "p_request_id": request_id,
+                                "p_quantity": int(approval_quantity),
+                                "p_allocation_id": allocation_id,
+                                "p_volunteer_name": selected_volunteer if selected_volunteer != "Assign later" else None,
+                                "p_pickup_token": credentials.get("pickup_token"),
+                                "p_pickup_pin": credentials.get("pickup_pin"),
+                                "p_delivery_token": credentials.get("delivery_token"),
+                                "p_delivery_pin": credentials.get("delivery_pin"),
+                            })
+                            refresh_data()
+                            if ok:
+                                st.success("Request approved. Allocation created." + (f" Volunteer {selected_volunteer} assigned." if selected_volunteer != "Assign later" else " You can assign a volunteer under Allocations."))
+                                st.rerun()
+                            else:
+                                st.error(message)
+                        except Exception as exc:
+                            refresh_data()
+                            st.error(f"Approval failed ({type(exc).__name__}). Refresh the page and check the request before retrying.")
                 with col2:
                     if st.button("Reject request", key=f"reject_btn_{request_id}", use_container_width=True):
-                        refresh_data()
-                        latest_request = get_request(request_id)
-                        if latest_request and is_pending_request(latest_request):
-                            latest_request["status"] = "Rejected"
-                            save_data()
-                            st.warning("Request rejected.")
-                            st.rerun()
+                        try:
+                            ok, message, result = run_rpc("foodbridge_reject_request", {"p_request_id": request_id})
+                            refresh_data()
+                            if ok:
+                                st.warning("Request rejected.")
+                                st.rerun()
+                            else:
+                                st.error(message)
+                        except Exception as exc:
+                            refresh_data()
+                            st.error(f"Rejection failed ({type(exc).__name__}). Refresh and retry.")
 
         with st.expander("View approved and rejected requests", expanded=False):
             if not reviewed_list:
@@ -1784,6 +1885,8 @@ def process_volunteer_code(allocation_id, action_type, code):
 
 
 def volunteer_task_card(allocation, action_type):
+    if ensure_qr_credentials(allocation):
+        save_data()
     donation, request = allocation_details(allocation)
     food_name = donation.get("food_name") if donation else "Food"
     donor_name = donation.get("donor_name") if donation else "Unknown"
