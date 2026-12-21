@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 from html import escape as html_escape
 from datetime import datetime, date, time, timedelta
+from zoneinfo import ZoneInfo
 
 import qrcode
 from PIL import Image
@@ -31,7 +32,13 @@ st.set_page_config(
 )
 
 DATA_FILE = Path(__file__).with_name("foodbridge_data.json")
-ADMIN_PASSWORD = os.getenv("FOODBRIDGE_ADMIN_PASSWORD", "").strip()
+try:
+    ADMIN_PASSWORD = str(
+        st.secrets.get("FOODBRIDGE_ADMIN_PASSWORD", os.getenv("FOODBRIDGE_ADMIN_PASSWORD", ""))
+    ).strip()
+except Exception:
+    # Local development fallback when Streamlit secrets are not configured.
+    ADMIN_PASSWORD = os.getenv("FOODBRIDGE_ADMIN_PASSWORD", "").strip()
 
 STATUS_ASSIGNED = "ASSIGNED"
 STATUS_PICKED_UP = "PICKED_UP"
@@ -109,8 +116,39 @@ def refresh_data():
     data = load_data()
 
 
+INDIA_TZ = ZoneInfo("Asia/Kolkata")
+
+def now_local():
+    """Return a naive local datetime representing Indian Standard Time.
+
+    The app stores form-entered dates/times as local wall-clock values, so all
+    comparisons and newly-created event timestamps use the same IST clock.
+    """
+    return datetime.now(INDIA_TZ).replace(tzinfo=None)
+
+
 def now_iso():
-    return datetime.now().isoformat(timespec="seconds")
+    return now_local().isoformat(timespec="seconds")
+
+
+def format_clock(value):
+    """Format a stored HH:MM or HH:MM:SS value as a 12-hour clock."""
+    if value is None or value == "":
+        return "Not set"
+    if isinstance(value, time):
+        parsed = value
+    else:
+        raw = str(value).strip()
+        parsed = None
+        for pattern in ("%H:%M:%S", "%H:%M", "%I:%M %p", "%I:%M:%S %p"):
+            try:
+                parsed = datetime.strptime(raw, pattern).time()
+                break
+            except ValueError:
+                continue
+        if parsed is None:
+            return raw
+    return parsed.strftime("%I:%M %p").lstrip("0")
 
 
 def format_time(value):
@@ -153,6 +191,13 @@ def allocations_for_donation(donation_id):
 def allocations_for_request(request_id):
     return [a for a in data["allocations"]
             if a.get("request_id") == request_id]
+
+def is_pending_request(request):
+    return request.get("status") in (None, "", "Pending")
+
+def pending_requests_for_donation(donation_id):
+    return [r for r in data.get("requests", [])
+            if r.get("donation_id") == donation_id and is_pending_request(r)]
 
 
 def allocated_quantity(donation_id):
@@ -202,14 +247,14 @@ def is_donation_expired(donation, at=None):
     deadline = donation_safe_until(donation)
     if deadline is None:
         return False
-    return (at or datetime.now()) >= deadline
+    return (at or now_local()) >= deadline
 
 
 def donation_time_remaining(donation):
     deadline = donation_safe_until(donation)
     if deadline is None:
         return "Deadline not recorded"
-    remaining = deadline - datetime.now()
+    remaining = deadline - now_local()
     if remaining.total_seconds() <= 0:
         return "Expired"
     days = remaining.days
@@ -227,7 +272,7 @@ def donation_is_expiring_soon(donation, warning_minutes=60, at=None):
     deadline = donation_safe_until(donation)
     if deadline is None:
         return False
-    current = at or datetime.now()
+    current = at or now_local()
     remaining_seconds = (deadline - current).total_seconds()
     return 0 < remaining_seconds <= max(1, int(warning_minutes)) * 60
 
@@ -649,7 +694,7 @@ def get_smart_matches(donation):
     for request in data["requests"]:
         if request.get("donation_id") != donation_id:
             continue
-        if request.get("status") != "Pending":
+        if not is_pending_request(request):
             continue
         score, reasons = calculate_match_score(request, donation)
         if score > 0:
@@ -937,7 +982,7 @@ def login_page():
         if st.button("← Back to home", use_container_width=True):
             st.session_state.page = "home"
             st.rerun()
-    st.html("<div class='footer-note'>DEMO LOGIN · DO NOT ENTER REAL SENSITIVE OR PERSONAL INFORMATION</div>")
+    st.html("<div class='footer-note'>DEMO LOGIN · TIMES SHOWN IN INDIAN STANDARD TIME (IST) · DO NOT ENTER REAL SENSITIVE OR PERSONAL INFORMATION</div>")
 
 
 # =========================================================
@@ -968,7 +1013,7 @@ def donor_dashboard():
 
     if donor_section == "Register Food":
         st.markdown("### Add a food donation")
-        current_time = datetime.now()
+        current_time = now_local()
         default_prepared = current_time - timedelta(hours=1)
         default_pickup = current_time + timedelta(minutes=30)
         default_safe_until = current_time + timedelta(hours=6)
@@ -981,13 +1026,14 @@ def donor_dashboard():
             quantity = st.number_input("Quantity (portions)", min_value=1,
                                        max_value=10000, value=10, step=1)
             pickup_location = st.text_input("Pickup location")
-            pickup_date = st.date_input("Pickup date", min_value=date.today(), value=default_pickup.date())
-            pickup_time = st.time_input("Preferred pickup time", value=default_pickup.time().replace(second=0, microsecond=0))
+            pickup_date = st.date_input("Pickup date", min_value=now_local().date(), value=default_pickup.date())
+            pickup_time = st.time_input("Preferred pickup time (IST)", value=default_pickup.time().replace(second=0, microsecond=0), format="hh:mm A")
             st.markdown("#### Food preparation and time limit")
+            st.caption("Enter all times in 12-hour format (AM/PM). FoodBridge records and evaluates these times using Indian Standard Time (IST).")
             prepared_date = st.date_input("Food preparation date", value=default_prepared.date(), key="prepared_date")
-            prepared_time = st.time_input("Food preparation time", value=default_prepared.time().replace(second=0, microsecond=0), key="prepared_time")
-            safe_until_date = st.date_input("Use-by / safe-consumption deadline date", value=default_safe_until.date(), min_value=date.today(), key="safe_until_date")
-            safe_until_time = st.time_input("Use-by / safe-consumption deadline time", value=default_safe_until.time().replace(second=0, microsecond=0), key="safe_until_time")
+            prepared_time = st.time_input("Food preparation time (IST)", value=default_prepared.time().replace(second=0, microsecond=0), format="hh:mm A", key="prepared_time")
+            safe_until_date = st.date_input("Use-by / safe-consumption deadline date", value=default_safe_until.date(), min_value=now_local().date(), key="safe_until_date")
+            safe_until_time = st.time_input("Use-by / safe-consumption deadline time (IST)", value=default_safe_until.time().replace(second=0, microsecond=0), format="hh:mm A", key="safe_until_time")
             storage_method = st.selectbox("How has the food been stored?", [
                 "Hot-held", "Refrigerated", "Frozen", "Sealed / packaged as labelled", "Other / needs review"
             ])
@@ -1006,9 +1052,9 @@ def donor_dashboard():
                 st.warning("Please enter the food name and pickup location.")
             elif not safety_confirm:
                 st.warning("Please confirm the food information.")
-            elif prepared_dt > datetime.now():
+            elif prepared_dt > now_local():
                 st.warning("Preparation time cannot be in the future.")
-            elif safe_until_dt <= datetime.now():
+            elif safe_until_dt <= now_local():
                 st.warning("The safe-consumption deadline must be in the future.")
             elif pickup_dt > safe_until_dt:
                 st.warning("Pickup must be scheduled before the declared safe-consumption deadline.")
@@ -1047,7 +1093,7 @@ def donor_dashboard():
                 f"**Quantity:** {donation.get('quantity')} portions  \n"
                 f"**Category:** {donation.get('category')}  \n"
                 f"**Pickup:** {donation.get('pickup_location')}  \n"
-                f"**Date:** {donation.get('pickup_date')} at {donation.get('pickup_time')}  \n"
+                f"**Pickup:** {donation.get('pickup_date')} at {format_clock(donation.get('pickup_time'))} IST  \n"
                 f"**Prepared:** {format_time(donation.get('prepared_at'))}  \n"
                 f"**Safe-consumption deadline:** {format_time(donation.get('safe_until'))}  \n"
                 f"**Storage:** {donation.get('storage_method', 'Not recorded')} — {donation.get('storage_details', '')}"
@@ -1126,12 +1172,13 @@ def recipient_dashboard():
                 st.write(f"**Category:** {donation.get('category')}")
                 st.write(f"**Available:** {remaining} portions")
                 st.write(f"**Pickup location:** {donation.get('pickup_location')}")
-                st.write(f"**Pickup time:** {donation.get('pickup_date')} at {donation.get('pickup_time')}")
+                st.write(f"**Pickup time:** {donation.get('pickup_date')} at {format_clock(donation.get('pickup_time'))} IST")
                 st.write(f"**Safe-consumption deadline:** {format_time(donation.get('safe_until'))}")
                 st.caption(f"Time remaining: {donation_time_remaining(donation)}")
                 existing = any(
                     r.get("donation_id") == donation_id
                     and normalize_name(r.get("recipient_name")) == normalize_name(recipient_name)
+                    and r.get("status") != "Rejected"
                     for r in data["requests"]
                 )
                 if existing:
@@ -1155,6 +1202,7 @@ def recipient_dashboard():
                         duplicate = any(
                             r.get("donation_id") == donation_id
                             and normalize_name(r.get("recipient_name")) == normalize_name(recipient_name)
+                            and r.get("status") != "Rejected"
                             for r in data["requests"]
                         )
                         current_donation = get_donation(donation_id)
@@ -1240,6 +1288,11 @@ def assign_volunteer(allocation, volunteer_name):
     return True, "Volunteer assigned successfully."
 
 
+def go_to_admin_requests():
+    # Callback runs before widgets are recreated on the next Streamlit rerun.
+    st.session_state.admin_navigation = "Requests"
+
+
 def admin_dashboard():
     show_logout()
     show_header()
@@ -1253,18 +1306,30 @@ def admin_dashboard():
     if admin_section == "Overview":
         total_donations = len(data["donations"])
         total_requests = len(data["requests"])
+        pending_requests = [r for r in data["requests"] if is_pending_request(r)]
         total_allocations = len(data["allocations"])
-        delivered = sum(1 for a in data["allocations"]
-                        if a.get("status") == STATUS_DELIVERED)
+        awaiting_assignment = [a for a in data["allocations"]
+                               if a.get("status") == "Approved" and not a.get("volunteer_id")]
+        delivered = sum(1 for a in data["allocations"] if a.get("status") == STATUS_DELIVERED)
         c1, c2, c3, c4 = st.columns(4)
         with c1:
             metric_card("Donations", total_donations, "🍱")
         with c2:
-            metric_card("Requests", total_requests, "📨")
+            metric_card("Pending requests", len(pending_requests), "📨")
         with c3:
-            metric_card("Allocations", total_allocations, "🤝")
+            metric_card("Awaiting volunteer", len(awaiting_assignment), "🤝")
         with c4:
             metric_card("Delivered", delivered, "✅")
+
+        if pending_requests:
+            st.warning(f"{len(pending_requests)} recipient request(s) need your review.")
+            st.button("Open pending requests →", type="primary", on_click=go_to_admin_requests,
+                      key="overview_open_requests")
+        elif awaiting_assignment:
+            st.info(f"{len(awaiting_assignment)} approved allocation(s) still need a volunteer.")
+        else:
+            st.success("No pending request approvals or volunteer assignments.")
+
         expired_count = sum(1 for d in data["donations"] if is_donation_expired(d))
         missing_deadline_count = sum(1 for d in data["donations"] if not donation_safe_until(d))
         st.markdown("### Food safety & deadline monitoring")
@@ -1295,12 +1360,47 @@ def admin_dashboard():
         else:
             st.success(f"No active donations are due to expire within the next {warning_minutes} minutes.")
 
+        st.markdown("### Community registrations")
+        donor_summary = {}
+        for item in data["donations"]:
+            name = (item.get("donor_name") or "Unnamed donor").strip()
+            donor_summary[name] = donor_summary.get(name, 0) + 1
+        recipient_summary = {}
+        for item in data["requests"]:
+            name = (item.get("recipient_name") or "Unnamed recipient").strip()
+            row = recipient_summary.setdefault(name, {"Requests": 0, "Pending": 0, "Approved": 0, "Rejected": 0})
+            row["Requests"] += 1
+            status = item.get("status", "Pending")
+            if status in row:
+                row[status] += 1
+        directory_left, directory_right = st.columns(2)
+        with directory_left:
+            st.markdown("**Donors**")
+            if donor_summary:
+                st.dataframe([{"Donor": name, "Donations listed": count}
+                              for name, count in sorted(donor_summary.items())],
+                             use_container_width=True, hide_index=True)
+            else:
+                st.caption("No donor registrations yet. Donor names appear when a donation is submitted.")
+        with directory_right:
+            st.markdown("**Recipient organisations**")
+            if recipient_summary:
+                st.dataframe([{"Recipient": name, **row}
+                              for name, row in sorted(recipient_summary.items())],
+                             use_container_width=True, hide_index=True)
+            else:
+                st.caption("No recipient registrations yet. Recipient names appear when a food request is submitted.")
+
         st.markdown("### Latest donations")
         for donation in reversed(data["donations"][-8:]):
             with st.container(border=True):
                 st.write(f"**{donation.get('food_name')}** — {donation.get('quantity')} portions")
                 st.write(f"Donor: {donation.get('donor_name')}")
+                st.write(f"Remaining: {remaining_quantity(donation)} portions")
+                waiting = len(pending_requests_for_donation(donation.get("donation_id")))
+                st.write(f"Recipient requests waiting: {waiting}")
                 show_status(donation.get("status", "Available"))
+
         st.markdown("### Delivery progress")
         for allocation in reversed(data["allocations"][-8:]):
             donation, request = allocation_details(allocation)
@@ -1308,7 +1408,7 @@ def admin_dashboard():
             recipient = request.get("recipient_name") if request else allocation.get("recipient_name", "Recipient")
             with st.container(border=True):
                 st.write(f"**{food}** → {recipient}")
-                st.write(f"Volunteer: {allocation.get('volunteer_id', 'Not assigned')}")
+                st.write(f"Volunteer: {allocation.get('volunteer_id') or 'Not assigned'}")
                 show_status(allocation.get("status", "Approved"))
                 st.caption(
                     f"Assigned: {format_time(allocation.get('assigned_at'))} | "
@@ -1324,10 +1424,12 @@ def admin_dashboard():
                 st.write(f"Donor: {donation.get('donor_name')}")
                 st.write(f"Quantity: {donation.get('quantity')} portions")
                 st.write(f"Location: {donation.get('pickup_location')}")
-                st.write(f"Date: {donation.get('pickup_date')} at {donation.get('pickup_time')}")
+                st.write(f"Date: {donation.get('pickup_date')} at {format_clock(donation.get('pickup_time'))} IST")
                 st.write(f"Prepared: {format_time(donation.get('prepared_at'))}")
                 st.write(f"Safe-consumption deadline: {format_time(donation.get('safe_until'))}")
                 st.write(f"Storage: {donation.get('storage_method', 'Not recorded')}")
+                waiting = len(pending_requests_for_donation(donation.get("donation_id")))
+                st.write(f"Recipient requests waiting for review: {waiting}")
                 if is_donation_expired(donation):
                     show_status("Expired")
                     st.error("Deadline passed — unavailable for new allocation or delivery.")
@@ -1337,44 +1439,60 @@ def admin_dashboard():
 
     elif admin_section == "Requests":
         st.markdown("### Review recipient requests")
-        for request in data["requests"]:
-            if request.get("status") not in ("Pending", None):
-                continue
+        st.caption("A recipient request is separate from a donation listing. Approving a request creates an allocation; you can assign a volunteer here or later under Allocations.")
+        pending_list = [r for r in data["requests"] if is_pending_request(r)]
+        reviewed_list = [r for r in data["requests"] if not is_pending_request(r)]
+        if not pending_list:
+            st.success("There are no pending recipient requests right now.")
+        else:
+            st.info(f"{len(pending_list)} request(s) waiting for review.")
+        volunteer_options = get_volunteer_names()
+        for request in reversed(pending_list):
             donation = get_donation(request.get("donation_id"))
+            request_id = request.get("request_id")
             with st.container(border=True):
-                st.markdown(f"**{donation.get('food_name') if donation else 'Food'}**")
-                st.write(f"Recipient: {request.get('recipient_name')}")
-                st.write(f"Requested: {request.get('quantity')} portions")
+                st.markdown(f"### {donation.get('food_name') if donation else 'Food request'}")
+                st.write(f"**Recipient organisation:** {request.get('recipient_name', 'Unknown')}")
+                st.write(f"**Requested quantity:** {request.get('quantity', 0)} portions")
+                st.write(f"**Request submitted:** {format_time(request.get('created_at'))}")
+                show_status("Pending")
                 if not donation:
-                    st.error("The linked donation no longer exists.")
+                    st.error("The linked donation could not be found. Check the saved data records.")
                     continue
+                st.write(f"**Donor:** {donation.get('donor_name', 'Unknown')}")
+                st.write(f"**Pickup:** {donation.get('pickup_location', 'Not provided')} — {donation.get('pickup_date', '')} at {format_clock(donation.get('pickup_time'))} IST")
                 available = remaining_quantity(donation)
-                st.write(f"Available quantity: {available} portions")
+                st.write(f"**Available quantity:** {available} portions")
                 if is_donation_expired(donation) or donation_safe_until(donation) is None:
                     st.error("This donation is expired or has no recorded deadline. It cannot be approved.")
                     continue
                 if available <= 0:
-                    st.warning("No unallocated quantity remains.")
+                    st.warning("No unallocated quantity remains for this donation.")
                     continue
                 requested = max(1, int(request.get("quantity", 1)))
                 approval_quantity = st.number_input(
                     "Approve portions", min_value=1,
                     max_value=min(available, requested),
                     value=min(available, requested),
-                    key=f"approve_{request.get('request_id')}"
+                    key=f"approve_{request_id}"
+                )
+                selected_volunteer = st.selectbox(
+                    "Assign volunteer now (optional)",
+                    options=["Assign later"] + volunteer_options,
+                    key=f"request_volunteer_{request_id}"
                 )
                 col1, col2 = st.columns(2)
                 with col1:
-                    if st.button("Approve request",
-                                 key=f"approve_btn_{request.get('request_id')}",
-                                 type="primary"):
+                    if st.button("Approve request", key=f"approve_btn_{request_id}", type="primary", use_container_width=True):
                         refresh_data()
-                        latest_request = get_request(request.get("request_id"))
+                        latest_request = get_request(request_id)
                         latest_donation = get_donation(request.get("donation_id"))
                         if not latest_request or not latest_donation:
-                            st.error("Request or donation not found.")
-                        elif latest_request.get("status") != "Pending":
+                            st.error("Request or donation not found. Refresh and retry.")
+                        elif not is_pending_request(latest_request):
                             st.warning("This request has already been reviewed.")
+                        elif is_donation_expired(latest_donation) or donation_safe_until(latest_donation) is None:
+                            st.error("The donation deadline has passed or is missing; approval is blocked.")
                         elif remaining_quantity(latest_donation) < approval_quantity:
                             st.warning("Available quantity changed. Refresh and retry.")
                         else:
@@ -1390,20 +1508,41 @@ def admin_dashboard():
                             data["allocations"].append(allocation)
                             latest_request["status"] = "Approved"
                             latest_request["approved_quantity"] = int(approval_quantity)
+                            if selected_volunteer != "Assign later":
+                                allowed, reason = can_continue_food_workflow(latest_donation)
+                                if allowed:
+                                    allocation.update(generate_tokens())
+                                    allocation["volunteer_id"] = selected_volunteer
+                                else:
+                                    st.warning(reason + " Allocation approved; volunteer assignment was left pending.")
                             refresh_donation_status(latest_donation)
                             save_data()
-                            st.success("Request approved and allocation created.")
+                            st.success("Request approved. Allocation created." + (
+                                f" Volunteer {selected_volunteer} assigned." if allocation.get("volunteer_id") else " You can assign a volunteer under Allocations."
+                            ))
                             st.rerun()
                 with col2:
-                    if st.button("Reject request",
-                                 key=f"reject_btn_{request.get('request_id')}"):
+                    if st.button("Reject request", key=f"reject_btn_{request_id}", use_container_width=True):
                         refresh_data()
-                        latest_request = get_request(request.get("request_id"))
-                        if latest_request and latest_request.get("status") == "Pending":
+                        latest_request = get_request(request_id)
+                        if latest_request and is_pending_request(latest_request):
                             latest_request["status"] = "Rejected"
                             save_data()
                             st.warning("Request rejected.")
                             st.rerun()
+
+        with st.expander("View approved and rejected requests", expanded=False):
+            if not reviewed_list:
+                st.caption("No reviewed requests yet.")
+            for request in reversed(reviewed_list):
+                donation = get_donation(request.get("donation_id"))
+                related = allocations_for_request(request.get("request_id"))
+                st.write(f"**{donation.get('food_name') if donation else 'Food'}** — {request.get('recipient_name')} — {request.get('quantity')} portions")
+                show_status(request.get("status", "Unknown"))
+                if related:
+                    for allocation in related:
+                        st.caption(f"Allocated: {allocation.get('quantity')} portions | Volunteer: {allocation.get('volunteer_id') or 'Not assigned'}")
+                st.divider()
 
     elif admin_section == "Matching":
         st.markdown("### 🧠 Smart Food Matching")
